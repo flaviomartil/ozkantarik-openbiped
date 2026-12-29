@@ -15,7 +15,11 @@ from sim.household_env import HouseholdSimEnv
 
 
 def build_tools_schema() -> list[dict[str, Any]]:
-    chore_names = GLOBAL_CHORE_REGISTRY.names() + ["tidy_kitchen"]
+    import control.extension_chores  # noqa: F401
+    import control.household_tasks  # noqa: F401
+    import control.laundry_wardrobe_tasks  # noqa: F401
+
+    chore_names = GLOBAL_CHORE_REGISTRY.names() + ["tidy_kitchen", "tidy_and_memorize"]
     return [
         {
             "name": "get_state",
@@ -51,6 +55,7 @@ def build_tools_schema() -> list[dict[str, Any]]:
                     "vy": {"type": "number", "default": 0.0},
                     "wz": {"type": "number", "default": 0.0},
                     "duration_s": {"type": "number", "default": 1.5},
+                    "pelvis_z_m": {"type": "number", "minimum": 0.58, "maximum": 0.75},
                 },
             },
         },
@@ -87,14 +92,28 @@ def build_tools_schema() -> list[dict[str, Any]]:
         },
         {
             "name": "run_household_chore",
-            "description": "Execute a closed-loop domestic household chore in the unified MuJoCo kitchen scene through SafetySupervisor.",
+            "description": "Execute a closed-loop domestic household chore in the unified MuJoCo scene through SafetySupervisor.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "chore": {"type": "string", "enum": chore_names},
                     "reset_scene": {"type": "boolean", "default": True},
+                    "item": {
+                        "type": "string",
+                        "description": "Optional remembered object/clothing query for fetch_remembered_item (e.g. 'gömlek', 'shirt', 'utility_item', 'eşya').",
+                    },
                 },
                 "required": ["chore"],
+            },
+        },
+        {
+            "name": "query_spatial_memory",
+            "description": "Inspect OpenBiped's persistent spatial memory (where clothes & household items were placed, door joints, coordinates).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "description": "Optional item name or alias (omit to list all entries)."},
+                },
             },
         },
     ]
@@ -130,6 +149,27 @@ class OpenBipedMCPServer:
             "objects": self.household.executor.perception.summarize(objs.values()),
             "state": self.executor.get_state(),
         }
+
+    def _query_spatial_memory(self, query: str | None = None) -> dict[str, Any]:
+        mem = self.household.spatial_memory
+        if query:
+            rec = mem.recall(query)
+            return {
+                "ok": True,
+                "query": query,
+                "found": rec is not None,
+                "record": None
+                if rec is None
+                else {
+                    "item_name": rec.item_name,
+                    "category": rec.category,
+                    "location_id": rec.location_id,
+                    "world_pos": rec.world_pos,
+                    "door_joint": rec.door_joint,
+                    "notes": rec.notes,
+                },
+            }
+        return {"ok": True, "records": mem.summary()}
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any] | None:
         method = req.get("method")
@@ -169,6 +209,7 @@ class OpenBipedMCPServer:
                     if self.executor.hal.read_sensors().estopped
                     else self.household.run_chore(**a)
                 ),
+                "query_spatial_memory": lambda a: self._query_spatial_memory(**a),
             }
             if name not in dispatch:
                 return {
@@ -176,7 +217,10 @@ class OpenBipedMCPServer:
                     "id": req_id,
                     "error": {"code": -32601, "message": f"Unknown tool: {name}"},
                 }
-            res = dispatch[name](args)
+            try:
+                res = dispatch[name](args)
+            except (TypeError, ValueError) as exc:
+                res = {"ok": False, "error": f"Invalid tool arguments: {exc}"}
             is_err = not bool(res.get("ok", True))
             return {
                 "jsonrpc": "2.0",

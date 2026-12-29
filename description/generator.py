@@ -640,8 +640,10 @@ def generate_all(spec_path: Path = DEFAULT_SPEC_PATH, out_root: Path | None = No
     base = REPO_ROOT if out_root is None else Path(out_root)
     robot_xml, scene_xml = generate_mjcf(spec, mjcf_dir)
     from description.household_scene_gen import generate_household_scene
+    from description.laundry_wardrobe_scene_gen import generate_laundry_wardrobe_scene
 
     household_xml = generate_household_scene(mjcf_dir)
+    laundry_xml = generate_laundry_wardrobe_scene(mjcf_dir)
     generate_urdf(spec, urdf_path)
 
     manifest = {
@@ -655,6 +657,7 @@ def generate_all(spec_path: Path = DEFAULT_SPEC_PATH, out_root: Path | None = No
             _manifest_key(scene_xml, base): sha256_file(scene_xml),
             _manifest_key(household_xml, base): sha256_file(household_xml),
             _manifest_key(urdf_path, base): sha256_file(urdf_path),
+            _manifest_key(laundry_xml, base): sha256_file(laundry_xml),
         },
     }
     manifest_path = paths["manifest_path"]

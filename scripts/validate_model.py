@@ -59,6 +59,8 @@ def validate_model(spec_path: Path = DEFAULT_SPEC_PATH, out_root: Path | None = 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         model = mujoco.MjModel.from_xml_path(str(scene_path))
+        for extra_xml in ("household_scene.xml", "laundry_wardrobe_scene.xml"):
+            mujoco.MjModel.from_xml_path(str(REPO_ROOT / "description" / "mjcf" / extra_xml))
         if caught:
             raise AssertionError(f"MuJoCo emitted warnings: {[str(w.message) for w in caught]}")
 
